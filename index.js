@@ -14,6 +14,7 @@ const DOOD_API = 'https://doodapi.co/api';
 const upload = multer({ storage: multer.memoryStorage() });
 
 let petaVideo = {};
+let daftarBaru = [];
 
 async function ambilServerUpload() {
   const res = await axios.get(`${DOOD_API}/upload/server?key=${DOOD_KEY}`);
@@ -59,8 +60,9 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     }
 
     petaVideo[filecode] = { title: judul, user: user, username: user, thumbnail: thumbnail };
+    daftarBaru.unshift({ id: filecode, title: judul, user: user, username: user, thumbnail: thumbnail, tanggal: Date.now() });
 
-    res.json({ sukses: true, id: filecode, link: `https://doodstream.com/d/${filecode}` });
+    res.json({ sukses: true, id: filecode, title: judul, thumbnail: thumbnail, link: `https://doodstream.com/d/${filecode}` });
   } catch (e) {
     console.error('Error upload:', e.response?.data || e.message);
     res.json({ sukses: false, error: e.response?.data?.msg || e.message });
@@ -70,10 +72,10 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 app.get('/api/videos', async (req, res) => {
   try {
     const listRes = await axios.get(`${DOOD_API}/file/list?key=${DOOD_KEY}&page=1&per_page=200`);
-    if (listRes.data.status !== 200) return res.json([]);
+    if (listRes.data.status !== 200) return res.json(daftarBaru);
 
     const hasil = listRes.data.hasil?.files || listRes.data.hasil || listRes.data.result?.files || listRes.data.result || [];
-    const videos = hasil.map(f => {
+    const dariDood = hasil.map(f => {
       const code = f['kode file'] || f.filecode || f.file_code || f.code;
       const simpanan = petaVideo[code] || {};
       return {
@@ -86,12 +88,25 @@ app.get('/api/videos', async (req, res) => {
         link: `https://doodstream.com/d/${code}`,
         embed: `https://doodstream.com/e/${code}`
       };
-    }).filter(v => v.id).reverse();
+    }).filter(v => v.id);
 
+    const sudahAda = new Set(dariDood.map(v => v.id));
+    const baruBelumAda = daftarBaru.filter(v => !sudahAda.has(v.id)).map(v => ({
+      id: v.id,
+      title: v.title,
+      thumbnail: v.thumbnail || `https://via.placeholder.com/320x180?text=${encodeURIComponent(v.title)}`,
+      user: v.user,
+      username: v.username,
+      tanggal: v.tanggal,
+      link: `https://doodstream.com/d/${v.id}`,
+      embed: `https://doodstream.com/e/${v.id}`
+    }));
+
+    const videos = [...baruBelumAda, ...dariDood.reverse()];
     res.json(videos);
   } catch (e) {
     console.error(e.response?.data || e.message);
-    res.json([]);
+    res.json(daftarBaru);
   }
 });
 
@@ -101,6 +116,7 @@ app.delete('/api/videos/:id', async (req, res) => {
     const delRes = await axios.get(`${DOOD_API}/file/delete?key=${DOOD_KEY}&file_code=${id}`);
     if (delRes.data.status === 200) {
       delete petaVideo[id];
+      daftarBaru = daftarBaru.filter(v => v.id !== id);
       return res.json({ sukses: true });
     }
     res.json({ sukses: false, error: delRes.data.msg || 'Gagal menghapus' });
