@@ -1,123 +1,103 @@
 const express = require('express');
 const cors = require('cors');
-const fetch = require('node-fetch');
 const multer = require('multer');
 const FormData = require('form-data');
+const axios = require('axios');
+
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-const BYSE_KEY = process.env.BYSE_API_KEY;
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
+const DOOD_KEY = process.env.DOOD_KEY || '265955sw3m6psj7ac86xse';
+const DOOD_API = 'https://doodstream.com/api';
 
-let videoUploadan = [];
-let mapUser = {};
-let hiddenIds = [];
+const upload = multer({ storage: multer.memoryStorage() });
 
-app.get('/', (req, res) => {
-  res.json({ status: 'Backend Berhasil Berjalan!', total: videoUploadan.length });
-});
+let petaVideo = {};
 
-app.get('/api/videos', async (req, res) => {
-  let listByse = [];
-  try {
-    if (BYSE_KEY) {
-      const r = await fetch(`https://api.byse.sx/file/list?key=${BYSE_KEY}&per_hal=50`);
-      const data = await r.json();
-      const hasil = data.result?.files || [];
-      listByse = hasil.map(v => {
-        let code = v.file_code || v.filecode || v.id;
-        return {
-          id: code,
-          title: v.title || v.name || 'Tanpa Judul',
-          thumbnail: v.thumb || v.thumbnail || `https://via.placeholder.com/320x180?text=${encodeURIComponent(v.title||'Video')}`,
-          user: mapUser[code] || v.user || v.username || 'Anonim'
-        };
-      });
-    }
-  } catch(e) { console.log('Gagal memuat daftar video:', e.message); }
-
-  let semua = [...videoUploadan, ...listByse];
-  let seen = new Set();
-  let bersih = semua.filter(v => {
-    if (!v.id || seen.has(v.id)) return false;
-    if (hiddenIds.includes(v.id)) return false;
-    seen.add(v.id);
-    return true;
-  });
-  res.json(bersih);
-});
-
-app.delete('/api/videos/:id', async (req, res) => {
-  let id = req.params.id;
-  console.log('Menghapus video:', id);
-  videoUploadan = videoUploadan.filter(v => v.id !== id);
-  hiddenIds.push(id);
-  try {
-    if (BYSE_KEY) {
-      await fetch(`https://api.byse.sx/file/delete?key=${BYSE_KEY}&file_code=${id}`);
-      console.log('Berhasil mencoba penghapusan di server video:', id);
-    }
-  } catch(e) { console.log('Gagal menghapus di server video:', e.message); }
-  res.json({ sukses: true });
-});
+async function ambilServerUpload() {
+  const res = await axios.get(`${DOOD_API}/upload/server?key=${DOOD_KEY}`);
+  if (res.data.status !== 200) throw new Error(res.data.msg || 'Gagal mengambil server upload');
+  return res.data.result;
+}
 
 app.post('/api/upload', upload.single('file'), async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'Silakan pilih file video terlebih dahulu.' });
-    console.log('File masuk:', req.file.originalname, req.file.mimetype, req.file.size);
-
-    const srvRes = await fetch(`https://api.byse.sx/upload/server?key=${BYSE_KEY}`);
-    const srvData = await srvRes.json();
-    const serverUrl = srvData.result;
-    console.log('Server tujuan:', serverUrl);
-    if (!serverUrl) return res.status(500).json({ error: 'Gagal mendapatkan server tujuan. Silakan coba lagi.', respon: srvData });
-
+    if (!req.file) return res.json({ sukses: false, error: 'Tidak ada file yang diunggah' });
+    
+    const judul = req.body.title || req.file.originalname;
+    const user = req.body.user || req.body.username || 'Anonim';
+    
+    const server = await ambilServerUpload();
+    
     const form = new FormData();
-    form.append('kunci', BYSE_KEY);
-    form.append('key', BYSE_KEY);
-    form.append('berkas', req.file.buffer, {
-      filename: req.file.originalname,
-      contentType: req.file.mimetype
-    });
     form.append('file', req.file.buffer, {
       filename: req.file.originalname,
       contentType: req.file.mimetype
     });
 
-    const r = await fetch(serverUrl, {
-      method: 'POST',
-      body: form,
-      headers: form.getHeaders()
+    const upRes = await axios.post(server, form, {
+      headers: form.getHeaders(),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity
     });
-    const text = await r.text();
-    console.log('Respon unggahan:', text);
-    let data;
-    try { data = JSON.parse(text); } catch(e) { data = { mentah: text }; }
 
-    const filecode = data.files?.[0]?.filecode || data.result?.filecode || data.files?.[0]?.file_code;
-    if (!filecode) {
-      return res.status(500).json({ error: 'Server tidak memberikan kode file. Silakan periksa log Railway dan coba lagi.', respon: data });
-    }
+    const filecode = upRes.data.result?.filecode || upRes.data.filecode || upRes.data.result;
+    if (!filecode) return res.json({ sukses: false, error: 'Gagal mendapatkan kode file dari Doodstream' });
 
-    const judul = req.body.title || req.file.originalname;
-    const userUpload = req.body.user || req.body.username || 'Anonim';
-    console.log('Diunggah oleh:', userUpload);
-    mapUser[filecode] = userUpload;
+    petaVideo[filecode] = { title: judul, user: user, username: user };
 
-    const videoBaru = {
-      id: filecode,
-      title: judul,
-      thumbnail: `https://via.placeholder.com/320x180?text=${encodeURIComponent(judul)}`,
-      user: userUpload
-    };
-    videoUploadan.unshift(videoBaru);
-    res.json({ sukses: true, video: videoBaru });
-  } catch(e) {
-    console.log('Terjadi kesalahan saat mengunggah:', e);
-    res.status(500).json({ error: e.message });
+    res.json({ sukses: true, id: filecode, link: `https://doodstream.com/d/${filecode}` });
+  } catch (e) {
+    console.error(e.response?.data || e.message);
+    res.json({ sukses: false, error: e.response?.data?.msg || e.message });
   }
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Berjalan di port ' + PORT));
+app.get('/api/videos', async (req, res) => {
+  try {
+    const listRes = await axios.get(`${DOOD_API}/file/list?key=${DOOD_KEY}&page=1&per_page=100`);
+    if (listRes.data.status !== 200) return res.json([]);
+    
+    const hasil = listRes.data.result?.files || listRes.data.result || [];
+    const videos = hasil.map(f => {
+      const code = f.filecode || f.file_code || f.code;
+      const simpanan = petaVideo[code] || {};
+      return {
+        id: code,
+        title: simpanan.title || f.title || f.filename || f.name || 'Video Tanpa Judul',
+        thumbnail: f.thumbnail || f.thumb || f.image || f.single_img || `https://via.placeholder.com/320x180?text=${encodeURIComponent(simpanan.title || f.title || 'Video')}`,
+        user: simpanan.user || simpanan.username || 'Anonim',
+        username: simpanan.username || simpanan.user || 'Anonim',
+        link: `https://doodstream.com/d/${code}`,
+        embed: `https://doodstream.com/e/${code}`
+      };
+    }).filter(v => v.id);
+    
+    res.json(videos);
+  } catch (e) {
+    console.error(e.response?.data || e.message);
+    res.json([]);
+  }
+});
+
+app.delete('/api/videos/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const delRes = await axios.get(`${DOOD_API}/file/delete?key=${DOOD_KEY}&file_code=${id}`);
+    if (delRes.data.status === 200) {
+      delete petaVideo[id];
+      return res.json({ sukses: true });
+    }
+    res.json({ sukses: false, error: delRes.data.msg || 'Gagal menghapus' });
+  } catch (e) {
+    res.json({ sukses: false, error: e.message });
+  }
+});
+
+app.get('/', (req, res) => {
+  res.send('Server Doodstream aktif dan siap digunakan!');
+});
+
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, () => console.log('Server berjalan di port ' + PORT));
