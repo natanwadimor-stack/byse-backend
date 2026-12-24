@@ -11,7 +11,10 @@ app.use(express.json());
 const DOOD_KEY = process.env.DOOD_KEY || '265955sw3m6psj7ac86xse';
 const DOOD_API = 'https://doodapi.co/api';
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 500 * 1024 * 1024 }
+});
 
 let petaVideo = {};
 let daftarBaru = [];
@@ -26,6 +29,8 @@ async function ambilServerUpload() {
 app.post('/api/upload', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.json({ sukses: false, error: 'Tidak ada file yang diunggah' });
+    console.log('Ukuran file diterima:', req.file.size, 'bytes, nama:', req.file.originalname);
+    if (req.file.size === 0) return res.json({ sukses: false, error: 'File kosong, silakan pilih file lain' });
 
     const judul = req.body.title || req.file.originalname;
     const user = req.body.user || req.body.username || 'Anonim';
@@ -37,13 +42,14 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     form.append('api_key', DOOD_KEY);
     form.append('file', req.file.buffer, {
       filename: req.file.originalname,
-      contentType: req.file.mimetype
+      contentType: req.file.mimetype || 'video/mp4'
     });
 
     const upRes = await axios.post(server, form, {
       headers: form.getHeaders(),
       maxBodyLength: Infinity,
-      maxContentLength: Infinity
+      maxContentLength: Infinity,
+      timeout: 600000
     });
 
     console.log('Jawaban Doodstream:', JSON.stringify(upRes.data));
