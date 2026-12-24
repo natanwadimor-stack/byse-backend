@@ -9,7 +9,7 @@ app.use(cors());
 app.use(express.json());
 
 const DOOD_KEY = process.env.DOOD_KEY || '265955sw3m6psj7ac86xse';
-const DOOD_API = 'https://doodstream.com/api';
+const DOOD_API = 'https://doodapi.co/api';
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -19,20 +19,21 @@ async function ambilServerUpload() {
   const res = await axios.get(`${DOOD_API}/upload/server?key=${DOOD_KEY}`);
   console.log('Server upload:', res.data);
   if (res.data.status !== 200) throw new Error(res.data.msg || 'Gagal mengambil server upload');
-  return res.data.result;
+  return res.data.hasil || res.data.result;
 }
 
 app.post('/api/upload', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.json({ sukses: false, error: 'Tidak ada file yang diunggah' });
-    
+
     const judul = req.body.title || req.file.originalname;
     const user = req.body.user || req.body.username || 'Anonim';
-    
+
     const server = await ambilServerUpload();
     console.log('Mengirim ke server:', server);
-    
+
     const form = new FormData();
+    form.append('api_key', DOOD_KEY);
     form.append('file', req.file.buffer, {
       filename: req.file.originalname,
       contentType: req.file.mimetype
@@ -47,28 +48,17 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     console.log('Jawaban Doodstream:', JSON.stringify(upRes.data));
 
     let data = upRes.data;
-    let filecode = null;
+    let hasil = data.hasil || data.result || data;
+    let item = Array.isArray(hasil) ? hasil[0] : hasil;
 
-    if (typeof data === 'string') {
-      try { data = JSON.parse(data); } catch(e) {}
-    }
-
-    if (data) {
-      filecode = data.result?.filecode 
-              || data.result?.file_code 
-              || data.result?.code 
-              || data.filecode 
-              || data.file_code 
-              || data.code 
-              || data.id
-              || (typeof data.result === 'string' ? data.result : null);
-    }
+    let filecode = item?.['kode file'] || item?.filecode || item?.file_code || item?.code;
+    let thumbnail = item?.single_img || item?.thumbnail || item?.thumb || '';
 
     if (!filecode) {
       return res.json({ sukses: false, error: 'Gagal mendapatkan kode file. Jawaban: ' + JSON.stringify(data) });
     }
 
-    petaVideo[filecode] = { title: judul, user: user, username: user };
+    petaVideo[filecode] = { title: judul, user: user, username: user, thumbnail: thumbnail };
 
     res.json({ sukses: true, id: filecode, link: `https://doodstream.com/d/${filecode}` });
   } catch (e) {
@@ -81,22 +71,22 @@ app.get('/api/videos', async (req, res) => {
   try {
     const listRes = await axios.get(`${DOOD_API}/file/list?key=${DOOD_KEY}&page=1&per_page=100`);
     if (listRes.data.status !== 200) return res.json([]);
-    
-    const hasil = listRes.data.result?.files || listRes.data.result || [];
+
+    const hasil = listRes.data.hasil?.files || listRes.data.hasil || listRes.data.result?.files || listRes.data.result || [];
     const videos = hasil.map(f => {
-      const code = f.filecode || f.file_code || f.code;
+      const code = f['kode file'] || f.filecode || f.file_code || f.code;
       const simpanan = petaVideo[code] || {};
       return {
         id: code,
         title: simpanan.title || f.title || f.filename || f.name || 'Video Tanpa Judul',
-        thumbnail: f.thumbnail || f.thumb || f.image || f.single_img || `https://via.placeholder.com/320x180?text=${encodeURIComponent(simpanan.title || f.title || 'Video')}`,
+        thumbnail: simpanan.thumbnail || f.single_img || f.thumbnail || f.thumb || f.image || `https://via.placeholder.com/320x180?text=${encodeURIComponent(simpanan.title || f.title || 'Video')}`,
         user: simpanan.user || simpanan.username || 'Anonim',
         username: simpanan.username || simpanan.user || 'Anonim',
         link: `https://doodstream.com/d/${code}`,
         embed: `https://doodstream.com/e/${code}`
       };
     }).filter(v => v.id);
-    
+
     res.json(videos);
   } catch (e) {
     console.error(e.response?.data || e.message);
