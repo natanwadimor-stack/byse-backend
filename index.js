@@ -11,6 +11,8 @@ const BYSE_KEY = process.env.BYSE_API_KEY;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
 
 let videoUploadan = [];
+// ===== TAMBAHAN BRO: Peta User Biar Video BYSX Tau Punya Siapa =====
+let mapUser = {};
 
 app.get('/', (req, res) => {
   res.json({ status: 'Backend Jalan Bro!', total: videoUploadan.length });
@@ -23,11 +25,16 @@ app.get('/api/videos', async (req, res) => {
       const r = await fetch(`https://api.byse.sx/file/list?key=${BYSE_KEY}&per_hal=50`);
       const data = await r.json();
       const hasil = data.result?.files || [];
-      listByse = hasil.map(v => ({
-        id: v.file_code || v.filecode || v.id,
-        title: v.title || v.name || 'Tanpa Judul',
-        thumbnail: v.thumb || v.thumbnail || `https://via.placeholder.com/320x180?text=${encodeURIComponent(v.title||'Video')}`
-      }));
+      listByse = hasil.map(v => {
+        let code = v.file_code || v.filecode || v.id;
+        return {
+          id: code,
+          title: v.title || v.name || 'Tanpa Judul',
+          thumbnail: v.thumb || v.thumbnail || `https://via.placeholder.com/320x180?text=${encodeURIComponent(v.title||'Video')}`,
+          // ===== TAMBAHAN BRO: Ambil nama user dari peta =====
+          user: mapUser[code] || v.user || v.username || 'Anonim'
+        };
+      });
     }
   } catch(e) { console.log('List error bro:', e.message); }
   res.json([...videoUploadan, ...listByse]);
@@ -74,10 +81,17 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     }
 
     const judul = req.body.title || req.file.originalname;
+    // ===== TAMBAHAN BRO: Ambil nama user dari web lu =====
+    const userUpload = req.body.user || req.body.username || 'Anonim';
+    console.log('Upload dari user bro:', userUpload);
+    mapUser[filecode] = userUpload;
+
     const videoBaru = {
       id: filecode,
       title: judul,
-      thumbnail: `https://via.placeholder.com/320x180?text=${encodeURIComponent(judul)}`
+      thumbnail: `https://via.placeholder.com/320x180?text=${encodeURIComponent(judul)}`,
+      // ===== TAMBAHAN BRO: Simpen user di video baru =====
+      user: userUpload
     };
     videoUploadan.unshift(videoBaru);
     res.json({ sukses: true, video: videoBaru });
