@@ -17,6 +17,7 @@ let petaVideo = {};
 
 async function ambilServerUpload() {
   const res = await axios.get(`${DOOD_API}/upload/server?key=${DOOD_KEY}`);
+  console.log('Server upload:', res.data);
   if (res.data.status !== 200) throw new Error(res.data.msg || 'Gagal mengambil server upload');
   return res.data.result;
 }
@@ -29,6 +30,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     const user = req.body.user || req.body.username || 'Anonim';
     
     const server = await ambilServerUpload();
+    console.log('Mengirim ke server:', server);
     
     const form = new FormData();
     form.append('file', req.file.buffer, {
@@ -42,14 +44,35 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       maxContentLength: Infinity
     });
 
-    const filecode = upRes.data.result?.filecode || upRes.data.filecode || upRes.data.result;
-    if (!filecode) return res.json({ sukses: false, error: 'Gagal mendapatkan kode file dari Doodstream' });
+    console.log('Jawaban Doodstream:', JSON.stringify(upRes.data));
+
+    let data = upRes.data;
+    let filecode = null;
+
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch(e) {}
+    }
+
+    if (data) {
+      filecode = data.result?.filecode 
+              || data.result?.file_code 
+              || data.result?.code 
+              || data.filecode 
+              || data.file_code 
+              || data.code 
+              || data.id
+              || (typeof data.result === 'string' ? data.result : null);
+    }
+
+    if (!filecode) {
+      return res.json({ sukses: false, error: 'Gagal mendapatkan kode file. Jawaban: ' + JSON.stringify(data) });
+    }
 
     petaVideo[filecode] = { title: judul, user: user, username: user };
 
     res.json({ sukses: true, id: filecode, link: `https://doodstream.com/d/${filecode}` });
   } catch (e) {
-    console.error(e.response?.data || e.message);
+    console.error('Error upload:', e.response?.data || e.message);
     res.json({ sukses: false, error: e.response?.data?.msg || e.message });
   }
 });
