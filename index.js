@@ -69,7 +69,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 
 app.get('/api/videos', async (req, res) => {
   try {
-    const listRes = await axios.get(`${DOOD_API}/file/list?key=${DOOD_KEY}&page=1&per_page=100`);
+    const listRes = await axios.get(`${DOOD_API}/file/list?key=${DOOD_KEY}&page=1&per_page=200`);
     if (listRes.data.status !== 200) return res.json([]);
 
     const hasil = listRes.data.hasil?.files || listRes.data.hasil || listRes.data.result?.files || listRes.data.result || [];
@@ -82,10 +82,11 @@ app.get('/api/videos', async (req, res) => {
         thumbnail: simpanan.thumbnail || f.single_img || f.thumbnail || f.thumb || f.image || `https://via.placeholder.com/320x180?text=${encodeURIComponent(simpanan.title || f.title || 'Video')}`,
         user: simpanan.user || simpanan.username || 'Anonim',
         username: simpanan.username || simpanan.user || 'Anonim',
+        tanggal: f.uploaded || f.date || f.created || 0,
         link: `https://doodstream.com/d/${code}`,
         embed: `https://doodstream.com/e/${code}`
       };
-    }).filter(v => v.id);
+    }).filter(v => v.id).reverse();
 
     res.json(videos);
   } catch (e) {
